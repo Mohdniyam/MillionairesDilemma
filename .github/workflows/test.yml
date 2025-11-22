@@ -1,0 +1,66 @@
+name: Millionaires Dilemma CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: nightly
+      
+      # Setup Bun
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+          
+      - name: Install dependencies
+        run: bun install
+      
+      # Add Solidity linting
+      - name: Run Solidity Linter
+        run: |
+          bun add -g solhint
+          solhint "contracts/src/**/*.sol"
+        continue-on-error: true
+      
+      # Add JavaScript/TypeScript linting if needed
+      - name: Run ESLint
+        run: |
+          if [ -f .eslintrc.js ] || [ -f .eslintrc.json ] || [ -f .eslintrc.yaml ]; then
+            bun run lint || echo "Linting issues detected"
+          else
+            echo "No ESLint configuration found, skipping"
+          fi
+        continue-on-error: true
+        
+      # Copy dependencies into contracts directory
+      - name: Prepare dependencies for Forge
+        run: |
+          # Create lib directory if it doesn't exist
+          mkdir -p contracts/lib
+          # Copy node_modules dependencies to contracts/lib
+          cp -r node_modules/@inco contracts/lib/
+          # Only copy one version of OpenZeppelin contracts
+          cp -r node_modules/@openzeppelin/contracts contracts/lib/openzeppelin-contracts
+          cp -r node_modules/forge-std contracts/lib/
+      
+      - name: Build contracts
+        run: cd contracts && forge build --sizes
+      
+      - name: Run tests
+        run: cd contracts && forge test -vvv
+        
+      - name: Generate and display gas report
+        run: cd contracts && forge test --gas-report | tee /tmp/gas-report.txt && cat /tmp/gas-report.txt
+        continue-on-error: true
